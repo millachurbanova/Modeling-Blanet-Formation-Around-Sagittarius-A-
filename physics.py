@@ -1,188 +1,63 @@
-import parameters
-import math
+"""Equation implementations for manuscript Sections 4.1–4.5."""
+import numpy as np
 
-# Physical constants
-G = 6.67430e-11  # m^3 kg^-1 s^-2
-SOLAR_MASS = 1.98847e30  # kg
-PARSEC = 3.085677581e16  # m
-k_B = 1.380649e-23
-m_H = 1.6735575e-27  # kg
+def sigma_r_minus_1(r_m, p):
+    """Surface density for Sigma=A/r normalized to total mass M_CND.
 
-
-def calculate_eddingtion_ratio(luminosity, black_hole_mass):
+    M_CND = integral(2*pi*r*Sigma dr) from r_in to r_out.
+    Therefore A=M_CND/[2*pi*(r_out-r_in)].
     """
-    Calculate the Eddington ratio for a given luminosity and mass.
+    r = np.asarray(r_m, dtype=float)
+    return p.M_CND / (2.0 * np.pi * r * (p.r_out - p.r_in))
 
-    Parameters:
-    luminosity (float): The luminosity of the object in solar luminosities.
-    mass (float): The mass of the object in solar masses.
+def sigma_r_minus_2_literal(r_m, p):
+    """Alternative literal interpretation if Eq. (12) includes (r_in/r).
 
-    Returns:
-    float: The Eddington ratio.
+    This is NOT the adopted model because it conflicts with the paper's
+    stated Sigma proportional to r^-1 and reported Q profile.
     """
-    # Eddington luminosity formula: L_Edd = 1.26e38 * (M / M_sun) erg/s
-    L_Edd = 1.26e38 * black_hole_mass  # in erg/s
-    ratio = luminosity / L_Edd
-    return ratio
+    r = np.asarray(r_m, dtype=float)
+    return p.M_CND * p.r_in / (2.0 * np.pi * r**2 * (p.r_out - p.r_in))
 
+def omega_kepler(r_m, p):
+    r = np.asarray(r_m, dtype=float)
+    return np.sqrt(p.G * p.M_BH / r**3)
 
-def calculate_average_surface_density():
-    # Convert parameters to SI units
-    mass = parameters.CND_MASS * SOLAR_MASS
-    r_inner = parameters.CND_INNER_RADIUS * PARSEC
-    r_outer = parameters.CND_OUTER_RADIUS * PARSEC
+def sound_speed(T_K, p):
+    return np.sqrt(p.k_B * T_K / (p.mu * p.m_H))
 
-    if r_outer <= r_inner:
-       raise ValueError("Outer radius must be greater than inner radius.")
+def toomre_q(r_m, p, T_K=None, profile="r^-1"):
+    T = p.T_K if T_K is None else T_K
+    sigma = sigma_r_minus_1(r_m, p) if profile == "r^-1" else sigma_r_minus_2_literal(r_m, p)
+    # Paper Eq. (11): Q = c_s*kappa/(pi*G*Sigma); kappa ~= Omega.
+    return sound_speed(T, p) * omega_kepler(r_m, p) / (np.pi * p.G * sigma)
 
-    # Area of the CND annulus
-    area = math.pi * (r_outer**2 - r_inner**2)
+def snow_line_pc(p, L_X_erg_s=None):
+    Lx = p.L_X_erg_s if L_X_erg_s is None else L_X_erg_s
+    return 4.7 * (Lx / 1.3e42)**0.5 * (p.T_ice_K / 170.0)**(-2.8) * (p.a_snow_micron / 0.1)**(-0.5)
 
-    # Uniform surface density approximation
-    surface_density = mass / area
+def sublimation_radius_pc(p, L_UV_erg_s=None):
+    Luv = p.L_UV_inferred_erg_s if L_UV_erg_s is None else L_UV_erg_s
+    return 1.3 * (Luv / 1.0e46)**0.5 * (p.T_sub_K / 1500.0)**(-2.8) * (p.a_sub_micron / 0.05)**(-0.5)
 
-    return surface_density
+def eddington_luminosity_erg_s(p):
+    # Manuscript Eq. (5), electron-scattering opacity.
+    L_si = 4.0 * np.pi * p.G * p.M_BH * p.c * p.m_p / p.sigma_T
+    return L_si * 1e7
 
+def eddington_ratio(p):
+    return p.L_bol_erg_s / eddington_luminosity_erg_s(p)
 
-def calculate_orbital_frequency(radius):
-    # radius is in parsecs
-    r = radius * PARSEC
-    mass = parameters.SAGITTARIUS_A_MASS * SOLAR_MASS
+def isco_radius_rg(a):
+    """Kerr ISCO radius in gravitational radii; a in [-1,1]."""
+    a = float(a)
+    if not -1.0 <= a <= 1.0:
+        raise ValueError("Dimensionless spin a must be between -1 and +1.")
+    z1 = 1 + (1-a*a)**(1/3) * ((1+a)**(1/3) + (1-a)**(1/3))
+    z2 = np.sqrt(3*a*a + z1*z1)
+    sign = 1.0 if a >= 0 else -1.0
+    return 3 + z2 - sign*np.sqrt((3-z1)*(3+z1+2*z2))
 
-    omega = math.sqrt(G * mass / r**3)
-
-    return omega
-
-
-def calculate_orbital_period(radius):
-    omega = calculate_orbital_frequency(radius)
-
-    period = 2 * math.pi / omega
-
-    return period
-
-def calculate_gamma(cp, cv):
-    gamma = cp / cv
-    return gamma
-
-
-def calculate_sound_speed(gamma, mean_molecular_weight=2.33):
-    # Assumes ideal molecular gas
-
-    temperature = parameters.GAS_TEMPERATURE
-
-    sound_speed = math.sqrt(gamma * k_B * temperature / (mean_molecular_weight * m_H))
-    return sound_speed
-
-def calculate_isothermal_sound_speed(mean_molecular_weight=2.33):
-    temperature = parameters.GAS_TEMPERATURE
-
-    sound_speed = math.sqrt(k_B * temperature / (mean_molecular_weight * m_H))
-    return sound_speed
-
-def calculate_toomre_q(radius):
-    # Toomre Q for a Keplerian disk
-    surface_density = calculate_average_surface_density()
-    omega = calculate_orbital_frequency(radius)
-    sound_speed = calculate_isothermal_sound_speed()
-
-    q = (sound_speed * omega) / (math.pi * G * surface_density)
-
-    return q
-
-if __name__ == "__main__":
-    test_radius = 3.0
-
-    omega = calculate_orbital_frequency(test_radius)
-    period = calculate_orbital_period(test_radius)
-
-    print(f"At {test_radius} pc:")
-    print(f"Orbital frequency: {omega:.4e} rad/s")
-    print(f"Orbital period: {period:.2f} years")
-
-    if __name__ == "__main__":
-        test_radius = 3.0
-
-        print("Testing physics.py")
-        print("------------------")
-
-        print("Surface density:", calculate_average_surface_density())
-        print("Orbital frequency:", calculate_orbital_frequency(test_radius))
-        print("Orbital period:", calculate_orbital_period(test_radius))
-        print("Sound speed:", calculate_sound_speed(gamma=1.4))
-
-def calculate_radial_surface_density(radius):
-
-    r_inner = parameters.CND_INNER_RADIUS * PARSEC
-    r_outer = parameters.CND_OUTER_RADIUS * PARSEC
-    r = radius * PARSEC
-    mass = parameters.CND_MASS * SOLAR_MASS
-
-    first = mass / (2 * math.pi * r_inner * (r_outer - r_inner))
-    second = r_inner / r
-    return first * second
-
-def calculate_toomre_q(radius):
-    # Toomre Q for a Keplerian disk
-    surface_density = calculate_radial_surface_density(radius)
-    omega = calculate_orbital_frequency(radius)
-    sound_speed = calculate_sound_speed(gamma=1.4)
-    mass = parameters.SAGITTARIUS_A_MASS * SOLAR_MASS
-    r = radius * PARSEC
-    kappa = math.sqrt((G * mass) / ((r)**3))
-
-    q = (sound_speed * kappa) / (math.pi * G * surface_density)
-
-    return q
-
-def calculate_cooling_time(radius, beta):
-    omega = calculate_orbital_frequency(radius)
-
-    cooling_time = beta / omega
-
-    return cooling_time
-
-def check_fragmentation_conditions(radius, beta, beta_critical = 3):
-    q = calculate_toomre_q(radius)
-
-    cooling_time = calculate_cooling_time(radius, beta)
-    gravitationally_unstable = q < 1
-    rapid_cooling = cooling_time < beta_critical
-
-    fragmentation_conditions_met = (gravitationally_unstable and rapid_cooling)
-
-    return {
-        "radius_pc": radius,
-        "toomre_q": q,
-        "beta": beta,
-        "cooling_time_seconds": cooling_time,
-        "gravitationally_unstable": gravitationally_unstable,
-        "rapid_cooling": rapid_cooling,
-        "fragmentation_conditions_met": fragmentation_conditions_met
-    }
-
-if __name__ == "__main__":
-
-    original_temperature = parameters.GAS_TEMPERATURE
-
-    for temperature in [75, 150, 300, 600, 1200]:
-
-        parameters.GAS_TEMPERATURE = temperature
-
-        print("\nTemperature:", temperature, "K")
-        print("Sound speed:", calculate_isothermal_sound_speed())
-        print("Q at 3 pc:", calculate_toomre_q(3.0))
-
-    parameters.GAS_TEMPERATURE = original_temperature
-
-    print("\nTesting cooling and fragmentation conditions")
-
-    for beta in [1, 3, 10]:
-
-        result = check_fragmentation_conditions(
-            radius=3.0,
-            beta=beta
-        )
-
-        print("\nBeta:", beta)
-        print(result)
+def isco_au(a, p):
+    gravitational_radius_m = p.G * p.M_BH / p.c**2
+    return isco_radius_rg(a) * gravitational_radius_m / p.AU

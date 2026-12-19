@@ -1,0 +1,17 @@
+{
+  "radius_pc": 3.0,
+  "temperature_K": 350.0,
+  "scale_height_m": 1352834949550090.8,
+  "midplane_density_kg_m3": 5.940450639093088e-17,
+  "mean_free_path_m": 229088922.40315112,
+  "illustrative_grain_radius_m": 1e-06,
+  "illustrative_solid_density_kg_m3": 1000.0,
+  "epstein_regime": true,
+  "stopping_time_s": 9414973999.444763,
+  "stokes_number": 0.007797685892030414,
+  "caveats": [
+    "1 micron grain size and 1000 kg/m^3 solid density are illustrative.",
+    "2e-19 m^2 molecular cross-section is a placeholder.",
+    "Gaussian isothermal gas; no turbulence, growth, fragmentation, radial drift, or dust feedback."
+  ]
+}
